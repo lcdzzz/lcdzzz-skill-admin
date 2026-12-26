@@ -85,8 +85,13 @@ exports.runSmoke = async function (window, root) {
     window.focus();
     window.webContents.focus();
     assert.equal(await setSearch(sample), sample);
+    const searchWidth = await execute(
+      `document.querySelector('[aria-label="搜索 Skill"]').clientWidth`,
+    );
+    assert(searchWidth >= 160, `Search field collapsed to ${searchWidth}px`);
     window.webContents.copy();
     await new Promise((resolve) => setTimeout(resolve, 350));
+    assert.equal(await clipboard.readText(), sample);
     assert.equal(await setSearch(""), "");
     window.webContents.paste();
     await until(async () => {

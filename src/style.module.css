@@ -595,13 +595,17 @@
   color: #344054;
 }
 .toolbar {
+  flex-wrap: wrap;
   margin: 26px 0 20px;
   gap: 10px;
 }
 .toolbar input {
+  flex: 1 1 220px;
+  min-width: min(180px, 100%);
   min-height: 42px;
 }
 .toolbar select {
+  max-width: min(300px, 100%);
   min-height: 42px;
 }
 .directory {
