@@ -70,62 +70,31 @@ exports.runSmoke = async function (window, root) {
       ),
   );
   try {
-    await execute(`(() => {
+    // Verify a native clipboard round trip with a per-run value. Reading
+    // through the main process is not part of the user's copy/paste path.
+    const sample = "复制 smoke " + require("node:crypto").randomUUID();
+    const setSearch = (value) =>
+      execute(`(() => {
       const input = document.querySelector('[aria-label="搜索 Skill"]');
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '复制 smoke');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)});
       input.dispatchEvent(new Event('input', { bubbles: true }));
-      input.focus(); input.select();
+      input.focus();
+      input.select();
+      return input.value.slice(input.selectionStart, input.selectionEnd);
     })()`);
-    // The second portable launch can take focus while the controller exits.
-    // Re-select after React commits the input and verify the native clipboard.
-    let selection;
-    await until(async () => {
-      window.focus();
-      window.webContents.focus();
-      selection = await execute(`(() => {
-        const input = document.querySelector('[aria-label="搜索 Skill"]');
-        input.focus();
-        input.select();
-        return {
-          active: document.activeElement === input,
-          focused: document.hasFocus(),
-          selected: input.value.slice(input.selectionStart, input.selectionEnd)
-        };
-      })()`);
-      if (!selection.active || selection.selected !== "复制 smoke")
-        return false;
-      window.webContents.copy();
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      return (await clipboard.readText()) === "复制 smoke";
-    }, "copy").catch((error) => {
-      throw new Error(error.message + ": " + JSON.stringify(selection));
-    });
-    await execute(
-      `(() => {
-      const input = document.querySelector('[aria-label="搜索 Skill"]');
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      input.focus(); input.select();
-    })()`,
-    );
     window.focus();
     window.webContents.focus();
+    assert.equal(await setSearch(sample), sample);
+    window.webContents.copy();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    assert.equal(await setSearch(""), "");
     window.webContents.paste();
-    await until(
-      () =>
-        execute(
-          "document.querySelector('[aria-label=\"搜索 Skill\"]').value === '复制 smoke'",
-        ),
-      "paste",
-    ).catch(async (error) => {
-      throw new Error(
-        error.message +
-          ": " +
-          (await execute(
-            "JSON.stringify({value: document.querySelector('[aria-label=\"搜索 Skill\"]').value, active: document.activeElement?.getAttribute('aria-label')})",
-          )),
+    await until(async () => {
+      const value = await execute(
+        `document.querySelector('[aria-label="搜索 Skill"]').value`,
       );
-    });
+      return value === sample;
+    }, "native copy/paste round trip");
   } finally {
     if (originalClipboard.length) await clipboard.write(originalClipboard);
     else clipboard.clear();
