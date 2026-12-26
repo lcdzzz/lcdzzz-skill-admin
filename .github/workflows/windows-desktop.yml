@@ -22,8 +22,6 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm package:windows --config.compression=store
-      - shell: pwsh
-        run: Set-Clipboard -Value "control"
       - name: Test portable desktop EXE without system Node
         shell: pwsh
         run: |

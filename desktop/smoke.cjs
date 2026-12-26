@@ -84,33 +84,22 @@ exports.runSmoke = async function (window, root) {
     })()`);
     window.focus();
     window.webContents.focus();
-    await new Promise(r=>setTimeout(r,1200));
-    const log = (data) => fs.appendFile(path.join(root, "desktop-smoke.jsonl"), JSON.stringify(data)+"\n");
-    await execute(`window.trace=[]; for(const e of ['copy','paste','input'])document.addEventListener(e,()=>window.trace.push(e));true`);
-    await clipboard.writeText(sample);
-    await log({nativeWriteRead:(await clipboard.readText())===sample});
-    await clipboard.writeText("control");
-    let ok=false;
-    for(const mode of ["native","renderer","key"]) {
-      await clipboard.writeText("control");
-      assert.equal(await setSearch(sample), sample);
-      await new Promise(r=>setTimeout(r,300));
-      await log({focus:await execute("document.hasFocus()"),selected:await execute("window.getSelection().toString().length"),visible:window.isVisible(),minimized:window.isMinimized()});
-      const key=(keyCode)=>{for(const type of ["keyDown","keyUp"])window.webContents.sendInputEvent({type,keyCode,modifiers:["control"]});};
-      if(mode==="native")window.webContents.copy();
-      if(mode==="renderer")await window.webContents.executeJavaScript("document.execCommand('copy')",true);
-      if(mode==="key")key("C");
-      await new Promise(r=>setTimeout(r,500));
-      const text=await clipboard.readText();
-      await log({mode,length:text.length,match:text===sample,control:text==="control",selection:await execute("window.getSelection().toString().length")});
-      assert.equal(await setSearch(""), "");
-      window.webContents.paste();
-      await new Promise(r=>setTimeout(r,500));
-      const value=await execute(`document.querySelector('[aria-label="搜索 Skill"]').value`);
-      if(value===sample && text===sample)ok=true;
-      await log({paste:value===sample,length:value.length,events:await execute("window.trace")});
-    }
-    assert(ok);
+    assert.equal(await setSearch(sample), sample);
+    const searchWidth = await execute(
+      `document.querySelector('[aria-label="搜索 Skill"]').clientWidth`,
+    );
+    assert(searchWidth >= 160, `Search field collapsed to ${searchWidth}px`);
+    window.webContents.copy();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    assert.equal(await clipboard.readText(), sample);
+    assert.equal(await setSearch(""), "");
+    window.webContents.paste();
+    await until(async () => {
+      const value = await execute(
+        `document.querySelector('[aria-label="搜索 Skill"]').value`,
+      );
+      return value === sample;
+    }, "native copy/paste round trip");
   } finally {
     if (originalClipboard.length) await clipboard.write(originalClipboard);
     else clipboard.clear();
