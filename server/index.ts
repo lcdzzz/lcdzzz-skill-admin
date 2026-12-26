@@ -4,9 +4,15 @@ import express from "express";
 import { createApp } from "./app.js";
 import { Manager } from "./service.js";
 import { Repository } from "./storage.js";
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const inferredRoot =
+  path.basename(currentDir) === "server" &&
+  path.basename(path.dirname(currentDir)) === "build"
+    ? path.resolve(currentDir, "../..")
+    : path.resolve(currentDir, "..");
 const root = process.env.SKILL_MANAGER_ROOT
   ? path.resolve(process.env.SKILL_MANAGER_ROOT)
-  : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  : inferredRoot;
 const app = createApp(
   new Manager(
     new Repository(

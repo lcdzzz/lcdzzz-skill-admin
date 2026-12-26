@@ -11,6 +11,8 @@ import {
 import YAML from "yaml";
 import styles from "./style.module.css";
 import ImportPanel from "./ImportPanel";
+import HooksPage from "./HooksPage";
+import RulesPage from "./RulesPage";
 const Editor = lazy(() => import("./Editor"));
 
 async function api(url: string, method = "GET", body?: unknown) {
@@ -37,11 +39,18 @@ function hasChinese(value: string) {
   return /[\u3400-\u9fff]/.test(value);
 }
 function List() {
-  const [data, setData] = useState<any>({ skills: [], errors: [] });
+  const [data, setData] = useState<any>({
+    skills: [],
+    availableTags: [],
+    errors: [],
+  });
   const [directories, setDirectories] = useState<any[]>([]);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("modifiedAt:desc");
   const [directoryFilter, setDirectoryFilter] = useState("");
+  const [favoriteOnly, setFavoriteOnly] = useState(false);
+  const [tagFilter, setTagFilter] = useState("");
+  const [diagnosticFilter, setDiagnosticFilter] = useState("");
   const [directory, setDirectory] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -65,18 +74,32 @@ function List() {
     {},
   );
   const [syncResults, setSyncResults] = useState<any[]>([]);
-  async function refresh(nextDirectoryFilter = directoryFilter) {
+  async function refresh(
+    overrides?: Partial<{
+      directoryFilter: string;
+      favoriteOnly: boolean;
+      tagFilter: string;
+      diagnosticFilter: string;
+    }>,
+  ) {
+    const nextDir = overrides?.directoryFilter ?? directoryFilter;
+    const nextFav = overrides?.favoriteOnly ?? favoriteOnly;
+    const nextTag = overrides?.tagFilter ?? tagFilter;
+    const nextDiag = overrides?.diagnosticFilter ?? diagnosticFilter;
     setBusy(true);
     setError("");
     setExportPreview(null);
     try {
-      const directoryParam = nextDirectoryFilter
-        ? `&directoryId=${encodeURIComponent(nextDirectoryFilter)}`
-        : "";
+      const params = new URLSearchParams({
+        query,
+        sort,
+      });
+      if (nextDir) params.set("directoryId", nextDir);
+      if (nextFav) params.set("favorite", "true");
+      if (nextTag) params.set("tag", nextTag);
+      if (nextDiag) params.set("diagnostic", nextDiag);
       const [skills, dirs] = await Promise.all([
-        api(
-          `/skills?query=${encodeURIComponent(query)}&sort=${sort}${directoryParam}`,
-        ),
+        api(`/skills?${params.toString()}`),
         api("/directories"),
       ]);
       setData(skills);
@@ -85,6 +108,16 @@ function List() {
       setError(e.message);
     } finally {
       setBusy(false);
+    }
+  }
+  async function toggleFavorite(skill: any) {
+    try {
+      await api(`/skills/${skill.skillId}/meta`, "PUT", {
+        favorite: !skill.favorite,
+      });
+      await refresh();
+    } catch (e: any) {
+      setError(e.message);
     }
   }
   useEffect(() => {
@@ -252,11 +285,25 @@ function List() {
   }
   return (
     <>
+      <nav className={styles.topNav} aria-label="主导航">
+        <Link className={`${styles.navLink} ${styles.navLinkActive}`} to="/">
+          Skill 创作
+        </Link>
+        <Link className={styles.navLink} to="/hooks">
+          Hook 管理
+        </Link>
+        <Link className={styles.navLink} to="/rules">
+          Rules 规则
+        </Link>
+        <Link className={styles.navLink} to="/operations">
+          操作记录
+        </Link>
+      </nav>
       <div className={styles.heading}>
         <div>
-          <p className={styles.eyebrow}>你的本地工作台</p>
-          <h1>Skill 管理器</h1>
-          <p>登记目录，集中查看和维护你的技能。</p>
+          <p className={styles.eyebrow}>AGENT 行为资产工作台</p>
+          <h1>Skill 创作工坊</h1>
+          <p>登记本机或项目目录，原地编辑、体检、备份并安全分享你的 Skill。</p>
         </div>
         <div className={styles.row}>
           <Link to="/operations">操作记录</Link>
@@ -382,7 +429,7 @@ function List() {
           value={directoryFilter}
           onChange={(e) => {
             setDirectoryFilter(e.target.value);
-            void refresh(e.target.value);
+            void refresh({ directoryFilter: e.target.value });
           }}
         >
           <option value="">全部目录</option>
@@ -393,6 +440,45 @@ function List() {
             </option>
           ))}
         </select>
+        <select
+          aria-label="标签筛选"
+          value={tagFilter}
+          onChange={(e) => {
+            setTagFilter(e.target.value);
+            void refresh({ tagFilter: e.target.value });
+          }}
+        >
+          <option value="">全部标签</option>
+          {(data.availableTags || []).map((tag: string) => (
+            <option key={tag} value={tag}>
+              #{tag}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="体检状态筛选"
+          value={diagnosticFilter}
+          onChange={(e) => {
+            setDiagnosticFilter(e.target.value);
+            void refresh({ diagnosticFilter: e.target.value });
+          }}
+        >
+          <option value="">全部体检状态</option>
+          <option value="healthy">规范通过</option>
+          <option value="warning">建议完善</option>
+          <option value="error">存在异常</option>
+        </select>
+        <button
+          type="button"
+          className={favoriteOnly ? styles.primary : ""}
+          onClick={() => {
+            const next = !favoriteOnly;
+            setFavoriteOnly(next);
+            void refresh({ favoriteOnly: next });
+          }}
+        >
+          {favoriteOnly ? "★ 仅看收藏" : "☆ 仅看收藏"}
+        </button>
         <button disabled={busy}>{busy ? "扫描中…" : "搜索 / 刷新"}</button>
       </form>
       <ErrorBox error={error} />
@@ -787,31 +873,67 @@ function List() {
       <div className={styles.grid}>
         {data.skills.map((s: any) => (
           <article className={styles.card} key={s.skillId}>
-            <label className={styles.cardSelection}>
-              <input
-                type="checkbox"
-                checked={selectedSkillIds.includes(s.skillId)}
-                onChange={(event) => {
-                  setSelectedSkillIds(
-                    event.target.checked
-                      ? [...selectedSkillIds, s.skillId]
-                      : selectedSkillIds.filter((id) => id !== s.skillId),
-                  );
-                  setExportPreview(null);
-                }}
-              />
-              选择
-            </label>
-            <Link className={styles.cardLink} to={`/skills/${s.skillId}`}>
-              <span
-                className={
-                  s.fileStatus === "invalid" ? styles.invalid : styles.badge
-                }
+            <div className={styles.cardTopRow}>
+              <label className={styles.cardSelection}>
+                <input
+                  type="checkbox"
+                  checked={selectedSkillIds.includes(s.skillId)}
+                  onChange={(event) => {
+                    setSelectedSkillIds(
+                      event.target.checked
+                        ? [...selectedSkillIds, s.skillId]
+                        : selectedSkillIds.filter((id) => id !== s.skillId),
+                    );
+                    setExportPreview(null);
+                  }}
+                />
+                选择
+              </label>
+              <button
+                type="button"
+                aria-label={s.favorite ? "取消收藏" : "收藏 Skill"}
+                className={`${styles.starButton} ${
+                  s.favorite ? styles.starActive : ""
+                }`}
+                onClick={() => void toggleFavorite(s)}
               >
-                {s.fileStatus === "invalid" ? "需要修复" : "正常"}
-              </span>
+                {s.favorite ? "★" : "☆"}
+              </button>
+            </div>
+            <Link className={styles.cardLink} to={`/skills/${s.skillId}`}>
+              <div className={styles.cardBadges}>
+                <span
+                  className={
+                    s.fileStatus === "invalid" || s.diagnosticStatus === "error"
+                      ? styles.invalid
+                      : s.diagnosticStatus === "warning"
+                        ? styles.conflictTag
+                        : styles.badge
+                  }
+                >
+                  {s.fileStatus === "invalid" || s.diagnosticStatus === "error"
+                    ? "需要修复"
+                    : s.diagnosticStatus === "warning"
+                      ? "建议完善"
+                      : "规范通过"}
+                </span>
+                {typeof s.estimatedTokens === "number" && (
+                  <span className={styles.tokenBadge}>
+                    ~{s.estimatedTokens} tok
+                  </span>
+                )}
+              </div>
               <h2>{s.name}</h2>
               <p>{s.description || "暂无描述"}</p>
+              {s.tags?.length > 0 && (
+                <div className={styles.tagRow}>
+                  {s.tags.map((tag: string) => (
+                    <span className={styles.tagChip} key={tag}>
+                      #{tag}
+                    </span>
+                  ))}
+                </div>
+              )}
               <span className={styles.usageCount}>
                 使用于 {s.instances?.length || 1} 个目录
               </span>
@@ -867,10 +989,22 @@ function Operations() {
     create: "创建",
     read: "查看",
     update: "修改",
+    restore: "备份恢复",
+    meta_update: "收藏/标签更新",
     delete: "移除登记",
     copy: "复制",
     sync: "同步",
     import: "导入",
+    hook_source_add: "登记 Hook 源",
+    hook_source_remove: "移除 Hook 源",
+    hook_create: "新建 Hook",
+    hook_update: "修改 Hook",
+    hook_toggle: "启停 Hook",
+    hook_delete: "删除 Hook",
+    rule_source_add: "登记 Rules 规则",
+    rule_source_remove: "移除 Rules 登记",
+    rule_update: "修改 Rules 规则",
+    rule_restore: "恢复 Rules 备份",
   };
   const statusName: Record<string, string> = {
     success: "成功",
@@ -881,7 +1015,23 @@ function Operations() {
   };
   return (
     <>
-      <Link to="/">← 返回列表</Link>
+      <nav className={styles.topNav} aria-label="主导航">
+        <Link className={styles.navLink} to="/">
+          Skill 创作
+        </Link>
+        <Link className={styles.navLink} to="/hooks">
+          Hook 管理
+        </Link>
+        <Link className={styles.navLink} to="/rules">
+          Rules 规则
+        </Link>
+        <Link
+          className={`${styles.navLink} ${styles.navLinkActive}`}
+          to="/operations"
+        >
+          操作记录
+        </Link>
+      </nav>
       <div className={styles.heading}>
         <div>
           <p className={styles.eyebrow}>本机操作留痕</p>
@@ -947,7 +1097,18 @@ function Detail() {
   const [conflict, setConflict] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [usagePanelOpen, setUsagePanelOpen] = useState(true);
+  const [usagePanelOpen, setUsagePanelOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<"editor" | "files" | "backups">(
+    "editor",
+  );
+  const [tagInput, setTagInput] = useState("");
+  const [selectedAuxPath, setSelectedAuxPath] = useState("");
+  const [auxFileContent, setAuxFileContent] = useState<any>(null);
+  const [auxBusy, setAuxBusy] = useState(false);
+  const [previewBackup, setPreviewBackup] = useState<any>(null);
+  const primaryUsage = detail?.directoryUsages.find(
+    (usage: any) => usage.status === "primary",
+  );
   async function load() {
     try {
       const value = await api(`/skills/${skillId}`);
@@ -957,9 +1118,99 @@ function Detail() {
       setOriginalDescription(sourceDescription);
       setDescription(hasChinese(sourceDescription) ? sourceDescription : "");
       setConflict(false);
+      setPreviewBackup(null);
       setError("");
     } catch (e: any) {
       setError(e.message);
+    }
+  }
+  async function updateMeta(patch: { favorite?: boolean; tags?: string[] }) {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await api(`/skills/${skillId}/meta`, "PUT", patch);
+      setDetail((prev: any) =>
+        prev ? { ...prev, favorite: res.favorite, tags: res.tags } : prev,
+      );
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function openInExternalEditor(relativePath?: string) {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const res = await api(
+        `/skills/${skillId}/open`,
+        "POST",
+        relativePath ? { relativePath } : {},
+      );
+      setMessage(`已调用系统默认编辑器打开：${res.path}`);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function openAuxFile(relPath: string) {
+    setSelectedAuxPath(relPath);
+    setAuxBusy(true);
+    setError("");
+    try {
+      const res = await api(
+        `/skills/${skillId}/files?path=${encodeURIComponent(relPath)}`,
+      );
+      setAuxFileContent(res);
+    } catch (e: any) {
+      setError(e.message);
+      setAuxFileContent(null);
+    } finally {
+      setAuxBusy(false);
+    }
+  }
+  async function restoreBackup(backupId: string, force = false) {
+    if (
+      !detail ||
+      (!force &&
+        !confirm("确定恢复到这个历史备份吗？当前版本会先自动备份一份。"))
+    )
+      return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const restored = await api(
+        `/skills/${skillId}/backups/${backupId}/restore`,
+        "POST",
+        {
+          expectedFingerprint: detail.fingerprint,
+          force,
+        },
+      );
+      setContent(restored.content);
+      setDetail((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              content: restored.content,
+              fingerprint: restored.fingerprint,
+              backups: restored.backups,
+              diagnostics: restored.diagnostics,
+            }
+          : prev,
+      );
+      setConflict(false);
+      setPreviewBackup(null);
+      setActiveTab("editor");
+      setMessage("已恢复到所选历史备份");
+    } catch (e: any) {
+      setError(e.message);
+      setConflict(e.code === "CONFLICT");
+    } finally {
+      setBusy(false);
     }
   }
   useEffect(() => {
@@ -975,7 +1226,28 @@ function Detail() {
         expectedFingerprint: detail.fingerprint,
         force,
       });
-      setDetail({ ...detail, fingerprint: value.fingerprint });
+      const results = new Map<string, { status: string; fingerprint?: string }>(
+        (value.sync || []).map((item: any) => [item.directoryId, item]),
+      );
+      setDetail({
+        ...detail,
+        fingerprint: value.fingerprint,
+        backups: value.backups ?? detail.backups,
+        diagnostics: value.diagnostics ?? detail.diagnostics,
+        directoryUsages: detail.directoryUsages.map((usage: any) => {
+          const result = results.get(usage.directoryId);
+          if (result?.status !== "synced" && result?.status !== "conflict")
+            return usage;
+          return {
+            ...usage,
+            status: result.status,
+            instance: {
+              ...usage.instance,
+              fingerprint: result.fingerprint ?? value.fingerprint,
+            },
+          };
+        }),
+      });
       setConflict(false);
       setError("");
       const conflicts = (value.sync || []).filter(
@@ -995,26 +1267,239 @@ function Detail() {
       setBusy(false);
     }
   }
+  async function syncFromPrimary(usage: any) {
+    if (
+      !primaryUsage ||
+      !confirm(
+        `用主目录已保存的 SKILL.md 覆盖这个副本？\n\n来源（主文件）：${primaryUsage.skillPath}\n覆盖目标（副本）：${usage.skillPath}`,
+      )
+    )
+      return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const { fingerprint } = await api(
+        `/skills/${skillId}/sync-from-primary`,
+        "POST",
+        {
+          targetDirectoryId: usage.directoryId,
+          primaryDirectoryId: primaryUsage.directoryId,
+          expectedTargetFingerprint: usage.instance.fingerprint,
+          expectedPrimaryFingerprint: detail.fingerprint,
+        },
+      );
+      setDetail({
+        ...detail,
+        directoryUsages: detail.directoryUsages.map((item: any) =>
+          item.directoryId === usage.directoryId
+            ? {
+                ...item,
+                status: "synced",
+                instance: { ...item.instance, fingerprint },
+              }
+            : item,
+        ),
+      });
+      setMessage("已从主目录同步到所选副本");
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <>
       <Link to="/">← 返回列表</Link>
       <div className={styles.heading}>
         <div>
-          <p className={styles.eyebrow}>SKILL.md 编辑</p>
+          <p className={styles.eyebrow}>SKILL 创作工坊</p>
           <h1>{detail?.name || "Skill 详情"}</h1>
           <code>{detail?.realPath}</code>
         </div>
-        <button
-          className={styles.primary}
-          disabled={!detail || busy}
-          onClick={() => void save()}
-        >
-          {busy ? "保存中…" : "保存修改"}
-        </button>
+        <div className={styles.row}>
+          {detail && (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void openInExternalEditor()}
+              >
+                用默认编辑器打开
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void updateMeta({ favorite: !detail.favorite })}
+              >
+                {detail.favorite ? "★ 已收藏" : "☆ 收藏"}
+              </button>
+            </>
+          )}
+          <button
+            className={styles.primary}
+            disabled={!detail || busy}
+            onClick={() => void save()}
+          >
+            {busy ? "保存中…" : "保存修改"}
+          </button>
+        </div>
       </div>
       <ErrorBox error={error} />
       {message && <p role="status">{message}</p>}
       {detail && (
+        <section className={styles.workshopMeta}>
+          <div className={styles.diagBar}>
+            <span>
+              规范体检：
+              <strong
+                className={
+                  detail.diagnostics?.status === "error"
+                    ? styles.diagError
+                    : detail.diagnostics?.status === "warning"
+                      ? styles.diagWarn
+                      : styles.diagOk
+                }
+              >
+                {detail.diagnostics?.score ?? 100} 分（
+                {detail.diagnostics?.status === "error"
+                  ? "存在异常"
+                  : detail.diagnostics?.status === "warning"
+                    ? "建议完善"
+                    : "规范通过"}
+                ）
+              </strong>
+            </span>
+            <span>估算 ~{detail.diagnostics?.estimatedTokens ?? 0} tokens</span>
+            <span>
+              {detail.diagnostics?.lineCount ?? 0} 行 ·{" "}
+              {detail.diagnostics?.charCount ?? 0} 字符
+            </span>
+            <span>辅助文件 {detail.auxiliaryFiles?.length ?? 0} 个</span>
+            <span>自动备份 {detail.backups?.length ?? 0} 份</span>
+          </div>
+          {detail.diagnostics?.issues?.length > 0 && (
+            <details className={styles.diagDetails}>
+              <summary>
+                查看 {detail.diagnostics.issues.length} 条优化建议
+              </summary>
+              <ul>
+                {detail.diagnostics.issues.map((issue: any, idx: number) => (
+                  <li key={`${issue.code}-${idx}`}>
+                    <span
+                      className={
+                        issue.level === "error"
+                          ? styles.diagError
+                          : issue.level === "warning"
+                            ? styles.diagWarn
+                            : styles.eventBadge
+                      }
+                    >
+                      {issue.level === "error"
+                        ? "错误"
+                        : issue.level === "warning"
+                          ? "建议"
+                          : "提示"}
+                    </span>{" "}
+                    {issue.message}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          <div className={styles.tagEditorRow}>
+            <span className={styles.tagEditorLabel}>标签：</span>
+            {(detail.tags || []).map((tag: string) => (
+              <span className={styles.tagChip} key={tag}>
+                #{tag}
+                <button
+                  type="button"
+                  className={styles.tagRemove}
+                  aria-label={`移除标签 ${tag}`}
+                  disabled={busy}
+                  onClick={() =>
+                    void updateMeta({
+                      tags: (detail.tags || []).filter(
+                        (item: string) => item !== tag,
+                      ),
+                    })
+                  }
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            <form
+              className={styles.tagAddForm}
+              onSubmit={(e) => {
+                e.preventDefault();
+                const cleaned = tagInput.trim();
+                if (!cleaned) return;
+                const next = [...new Set([...(detail.tags || []), cleaned])];
+                setTagInput("");
+                void updateMeta({ tags: next });
+              }}
+            >
+              <input
+                aria-label="添加标签"
+                placeholder="输入标签回车添加…"
+                value={tagInput}
+                onChange={(e) => setTagInput(e.target.value)}
+              />
+              <button type="submit" disabled={busy || !tagInput.trim()}>
+                添加
+              </button>
+            </form>
+          </div>
+        </section>
+      )}
+      {detail && (
+        <div className={styles.workshopTabs} role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "editor"}
+            className={`${styles.tabButton} ${
+              activeTab === "editor" ? styles.tabButtonActive : ""
+            }`}
+            onClick={() => setActiveTab("editor")}
+          >
+            SKILL.md 编辑器
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "files"}
+            className={`${styles.tabButton} ${
+              activeTab === "files" ? styles.tabButtonActive : ""
+            }`}
+            onClick={() => {
+              setActiveTab("files");
+              if (
+                !selectedAuxPath &&
+                detail.auxiliaryFiles &&
+                detail.auxiliaryFiles.length > 0
+              ) {
+                void openAuxFile(detail.auxiliaryFiles[0].relativePath);
+              }
+            }}
+          >
+            辅助文件（{detail.auxiliaryFiles?.length || 0}）
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "backups"}
+            className={`${styles.tabButton} ${
+              activeTab === "backups" ? styles.tabButtonActive : ""
+            }`}
+            onClick={() => setActiveTab("backups")}
+          >
+            历史备份（{detail.backups?.length || 0}）
+          </button>
+        </div>
+      )}
+      {detail && activeTab === "editor" && (
         <label className={styles.descriptionField}>
           中文简介
           {originalDescription && !hasChinese(originalDescription) && (
@@ -1024,6 +1509,7 @@ function Detail() {
           )}
           <textarea
             rows={3}
+            disabled={busy}
             placeholder="请填写中文简介，保存后会写入 SKILL.md 的 description 字段"
             value={description}
             onChange={(event) => setDescription(event.target.value)}
@@ -1074,31 +1560,43 @@ function Detail() {
                   <code>{usage.skillPath}</code>
                 </div>
                 {instance && usage.status !== "unavailable" && (
-                  <button
-                    disabled={busy}
-                    onClick={async () => {
-                      setBusy(true);
-                      try {
-                        await api(
-                          `/skills/${skillId}/default-directory`,
-                          "PUT",
-                          {
-                            directoryId: primary ? null : instance.directoryId,
-                          },
-                        );
-                        await load();
-                        setMessage(
-                          primary ? "已取消默认目录" : "已设置为主目录",
-                        );
-                      } catch (e: any) {
-                        setError(e.message);
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                  >
-                    {primary ? "取消主目录" : "设为主目录"}
-                  </button>
+                  <div className={styles.usageActions}>
+                    <button
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        try {
+                          await api(
+                            `/skills/${skillId}/default-directory`,
+                            "PUT",
+                            {
+                              directoryId: primary
+                                ? null
+                                : instance.directoryId,
+                            },
+                          );
+                          await load();
+                          setMessage(
+                            primary ? "已取消默认目录" : "已设置为主目录",
+                          );
+                        } catch (e: any) {
+                          setError(e.message);
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      {primary ? "取消主目录" : "设为主目录"}
+                    </button>
+                    {usage.status === "conflict" && primaryUsage && (
+                      <button
+                        disabled={busy}
+                        onClick={() => void syncFromPrimary(usage)}
+                      >
+                        从主目录同步
+                      </button>
+                    )}
+                  </div>
                 )}
                 {usage.status === "missing" && (
                   <button
@@ -1135,7 +1633,7 @@ function Detail() {
           className={styles.usageExpand}
           onClick={() => setUsagePanelOpen(true)}
         >
-          展开使用目录
+          使用目录（{detail.directoryUsages?.length || 0}）
         </button>
       )}
       {conflict && (
@@ -1164,10 +1662,141 @@ function Detail() {
           error={`解析异常，可在下方修复：${detail.parseError.message}`}
         />
       )}{" "}
-      {detail && (
-        <Suspense fallback={<p>正在加载编辑器…</p>}>
-          <Editor content={content} onChange={setContent} />
-        </Suspense>
+      {detail && activeTab === "editor" && (
+        <div inert={busy}>
+          <Suspense fallback={<p>正在加载编辑器…</p>}>
+            <Editor content={content} onChange={setContent} />
+          </Suspense>
+        </div>
+      )}
+      {detail && activeTab === "files" && (
+        <section className={styles.panel}>
+          <h2>辅助文件（只读浏览）</h2>
+          {detail.isRootSkill ? (
+            <p>根 Skill 直接位于登记目录根下，不扫描同级辅助文件。</p>
+          ) : !detail.auxiliaryFiles?.length ? (
+            <p>该 Skill 目录下没有 scripts/、references/ 等其他辅助文件。</p>
+          ) : (
+            <div className={styles.auxBrowser}>
+              <div className={styles.auxList}>
+                {detail.auxiliaryFiles.map((file: any) => (
+                  <button
+                    type="button"
+                    key={file.relativePath}
+                    className={`${styles.auxItem} ${
+                      selectedAuxPath === file.relativePath
+                        ? styles.auxItemActive
+                        : ""
+                    }`}
+                    onClick={() => void openAuxFile(file.relativePath)}
+                  >
+                    <span>{file.relativePath}</span>
+                    <small>
+                      {file.category} · {file.size} B
+                    </small>
+                  </button>
+                ))}
+              </div>
+              <div className={styles.auxViewer}>
+                {auxBusy ? (
+                  <p>正在读取文件…</p>
+                ) : auxFileContent ? (
+                  <>
+                    <div className={styles.directory}>
+                      <strong>{auxFileContent.relativePath}</strong>
+                      <div className={styles.row}>
+                        <small>{auxFileContent.size} 字节 · 只读</small>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void openInExternalEditor(
+                              auxFileContent.relativePath,
+                            )
+                          }
+                        >
+                          用默认编辑器打开
+                        </button>
+                      </div>
+                    </div>
+                    {auxFileContent.content !== null ? (
+                      <pre className={styles.auxCode}>
+                        {auxFileContent.content}
+                      </pre>
+                    ) : (
+                      <p>{auxFileContent.message || "无法预览该文件"}</p>
+                    )}
+                  </>
+                ) : (
+                  <p>点击左侧文件查看内容。</p>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+      {detail && activeTab === "backups" && (
+        <section className={styles.panel}>
+          <h2>历史备份（每次保存前自动留存，最多保留 10 份）</h2>
+          {!detail.backups?.length ? (
+            <p>暂无备份记录，保存修改后会自动生成历史快照。</p>
+          ) : (
+            <div className={styles.backupList}>
+              {detail.backups.map((b: any) => (
+                <div className={styles.directory} key={b.id}>
+                  <div>
+                    <strong>
+                      {new Date(b.createdAt).toLocaleString("zh-CN")}
+                    </strong>
+                    <small>
+                      {b.lineCount} 行 · {b.size} 字节 · 指纹{" "}
+                      {b.fingerprint.slice(0, 8)}
+                    </small>
+                  </div>
+                  <div className={styles.row}>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        try {
+                          const entry = await api(
+                            `/skills/${skillId}/backups/${b.id}`,
+                          );
+                          setPreviewBackup(entry);
+                        } catch (e: any) {
+                          setError(e.message);
+                        }
+                      }}
+                    >
+                      预览
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void restoreBackup(b.id)}
+                    >
+                      恢复此版本
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {previewBackup && (
+            <div className={styles.backupPreview}>
+              <div className={styles.directory}>
+                <strong>
+                  备份快照：
+                  {new Date(previewBackup.createdAt).toLocaleString("zh-CN")}
+                </strong>
+                <button type="button" onClick={() => setPreviewBackup(null)}>
+                  关闭预览
+                </button>
+              </div>
+              <pre>{previewBackup.content}</pre>
+            </div>
+          )}
+        </section>
       )}
     </>
   );
@@ -1348,12 +1977,17 @@ createRoot(document.getElementById("root")!).render(
     <main className={styles.main}>
       <Routes>
         <Route path="/" element={<List />} />
+        <Route path="/hooks" element={<HooksPage />} />
+        <Route path="/rules" element={<RulesPage />} />
         <Route path="/operations" element={<Operations />} />
         <Route path="/skills/:skillId" element={<Detail />} />
         <Route path="/create" element={<Create />} />
         <Route path="*" element={<Link to="/">页面不存在，返回列表</Link>} />
       </Routes>
-      <footer>本地 Skill 工作台 · 内容存储在你的电脑中</footer>
+      <footer>
+        本地 Agent 行为资产工作台 · Skills / Hooks / Rules · 不碰 API
+        Key，内容存储在你的电脑中
+      </footer>
     </main>
   </BrowserRouter>,
 );

@@ -417,6 +417,134 @@ describe("核心闭环", () => {
       await fs.readFile(path.join(secondRoot, "shared-skill/SKILL.md"), "utf8"),
     ).toContain("external");
   });
+  describe("从主目录同步到冲突副本", () => {
+    let skillId: string,
+      primaryDirectoryId: string,
+      targetDirectoryId: string,
+      otherDirectoryId: string,
+      primaryFile: string,
+      targetFile: string,
+      otherFile: string;
+    const original = "---\nname: shared\n---\noriginal\n";
+    const targetContent = "---\nname: shared\n---\nselected version\n";
+    const otherContent = "---\nname: shared\n---\nother version\n";
+
+    function setPrimary(directoryId: string) {
+      return request(app)
+        .put(`/api/skills/${skillId}/default-directory`)
+        .set("Host", "127.0.0.1")
+        .send({ directoryId });
+    }
+
+    async function prepareSync() {
+      const { data } = (await get(`/skills/${skillId}`)).body;
+      const target = data.directoryUsages.find(
+        (usage: any) => usage.directoryId === targetDirectoryId,
+      );
+      expect(target.status).toBe("conflict");
+      return {
+        targetDirectoryId,
+        primaryDirectoryId,
+        expectedTargetFingerprint: target.instance.fingerprint,
+        expectedPrimaryFingerprint: data.fingerprint,
+      };
+    }
+
+    beforeEach(async () => {
+      const targetRoot = path.join(temporary, "target");
+      const otherRoot = path.join(temporary, "other");
+      primaryFile = path.join(root, "shared", "SKILL.md");
+      targetFile = path.join(targetRoot, "local-name", "SKILL.md");
+      otherFile = path.join(otherRoot, "shared", "SKILL.md");
+      for (const file of [primaryFile, targetFile, otherFile]) {
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        await fs.writeFile(file, original);
+      }
+      primaryDirectoryId = (await manager.register(root)).directoryId;
+      targetDirectoryId = (await manager.register(targetRoot)).directoryId;
+      otherDirectoryId = (await manager.register(otherRoot)).directoryId;
+      skillId = (await get("/skills")).body.data.skills[0].skillId;
+      expect((await setPrimary(primaryDirectoryId)).status).toBe(200);
+      await fs.writeFile(targetFile, targetContent);
+      await fs.writeFile(otherFile, otherContent);
+    });
+
+    it("用主文件只覆盖选中的副本，并更新该副本的同步基准", async () => {
+      const input = await prepareSync();
+      const primaryHelper = path.join(path.dirname(primaryFile), "helper.txt");
+      const copyHelper = path.join(path.dirname(targetFile), "helper.txt");
+      await fs.writeFile(primaryHelper, "primary helper");
+      await fs.writeFile(copyHelper, "copy helper");
+      const synced = await post(`/skills/${skillId}/sync-from-primary`, input);
+      expect(synced.status).toBe(200);
+      expect(await fs.readFile(targetFile, "utf8")).toBe(original);
+      expect(await fs.readFile(primaryFile, "utf8")).toBe(original);
+      expect(await fs.readFile(otherFile, "utf8")).toBe(otherContent);
+      expect(await fs.readFile(copyHelper, "utf8")).toBe("copy helper");
+
+      const detail = (await get(`/skills/${skillId}`)).body.data;
+      expect(detail.defaultDirectoryId).toBe(primaryDirectoryId);
+      expect(detail.directoryUsages).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            directoryId: targetDirectoryId,
+            status: "synced",
+            skillPath: targetFile,
+          }),
+          expect.objectContaining({
+            directoryId: otherDirectoryId,
+            status: "conflict",
+          }),
+        ]),
+      );
+      const updated = "---\nname: shared\n---\nnew edit\n";
+      const saved = await request(app)
+        .put(`/api/skills/${skillId}`)
+        .set("Host", "127.0.0.1")
+        .send({ content: updated, expectedFingerprint: detail.fingerprint });
+      expect(saved.status).toBe(200);
+      expect(await fs.readFile(targetFile, "utf8")).toBe(updated);
+      expect(await fs.readFile(otherFile, "utf8")).toBe(otherContent);
+    });
+
+    it("旧页面提交反向同步时拒绝写入", async () => {
+      const input = await prepareSync();
+      const result = await post(`/skills/${skillId}/sync-to-primary`, {
+        sourceDirectoryId: input.targetDirectoryId,
+        primaryDirectoryId: input.primaryDirectoryId,
+        expectedSourceFingerprint: input.expectedTargetFingerprint,
+        expectedPrimaryFingerprint: input.expectedPrimaryFingerprint,
+      });
+      expect(result.status).toBe(404);
+      expect(await fs.readFile(primaryFile, "utf8")).toBe(original);
+      expect(await fs.readFile(targetFile, "utf8")).toBe(targetContent);
+    });
+
+    it.each(["主文件", "副本", "主目录"])(
+      "%s发生变化时拒绝覆盖",
+      async (changed) => {
+        const input = await prepareSync();
+        const latest = "---\nname: shared\n---\nlatest\n";
+        if (changed === "主文件") await fs.writeFile(primaryFile, latest);
+        if (changed === "副本") await fs.writeFile(targetFile, latest);
+        if (changed === "主目录")
+          expect((await setPrimary(otherDirectoryId)).status).toBe(200);
+
+        const result = await post(
+          `/skills/${skillId}/sync-from-primary`,
+          input,
+        );
+        expect(result.status).toBe(409);
+        expect(await fs.readFile(primaryFile, "utf8")).toBe(
+          changed === "主文件" ? latest : original,
+        );
+        expect(await fs.readFile(targetFile, "utf8")).toBe(
+          changed === "副本" ? latest : targetContent,
+        );
+        expect(await fs.readFile(otherFile, "utf8")).toBe(otherContent);
+      },
+    );
+  });
   it("识别登记目录本身的根 Skill，并按 front matter name 匹配", async () => {
     const target = path.join(temporary, "target-root-skill");
     await fs.mkdir(target);
@@ -885,5 +1013,100 @@ describe("核心闭环", () => {
     } finally {
       await fs.chmod(directory, 0o700);
     }
+  });
+  it("Skill 创作工坊：支持收藏标签筛选、规范体检、辅助文件只读浏览与自动备份恢复", async () => {
+    await manager.register(root);
+    const skillDir = path.join(root, "workshop-skill");
+    await fs.mkdir(path.join(skillDir, "scripts"), { recursive: true });
+    await fs.mkdir(path.join(skillDir, "references"), { recursive: true });
+    await fs.writeFile(
+      path.join(skillDir, "SKILL.md"),
+      "---\nname: workshop-skill\ndescription: 用于验证创作工坊能力的完整中文描述，包含明确触发场景\n---\n\n## When to use\n需要测试工坊能力时使用。\n\n## Instructions\n1. 执行检查\n",
+    );
+    await fs.writeFile(
+      path.join(skillDir, "scripts/check.sh"),
+      "#!/bin/sh\necho ok\n",
+    );
+    await fs.writeFile(
+      path.join(skillDir, "references/guide.md"),
+      "# Reference Guide\n",
+    );
+
+    const listed = await get("/skills");
+    expect(listed.status).toBe(200);
+    const skill = listed.body.data.skills[0];
+    expect(skill.diagnosticStatus).toBe("healthy");
+    expect(skill.estimatedTokens).toBeGreaterThan(0);
+
+    // 收藏与标签持久化 + 筛选
+    const meta = await request(app)
+      .put(`/api/skills/${skill.skillId}/meta`)
+      .set("Host", "127.0.0.1")
+      .send({ favorite: true, tags: ["后端", "部署", "后端"] });
+    expect(meta.status).toBe(200);
+    expect(meta.body.data.favorite).toBe(true);
+    expect(meta.body.data.tags).toEqual(["后端", "部署"]);
+
+    const favOnly = await get("/skills?favorite=true&tag=%E9%83%A8%E7%BD%B2");
+    expect(favOnly.status).toBe(200);
+    expect(favOnly.body.data.skills).toHaveLength(1);
+    expect(favOnly.body.data.availableTags).toContain("后端");
+
+    // 详情页包含体检报告、辅助文件列表
+    const detail = (await get(`/skills/${skill.skillId}`)).body.data;
+    expect(detail.diagnostics.status).toBe("healthy");
+    expect(detail.diagnostics.score).toBe(100);
+    expect(detail.auxiliaryFiles.map((f: any) => f.relativePath)).toEqual([
+      "references/guide.md",
+      "scripts/check.sh",
+    ]);
+
+    // 辅助文件只读读取 & 拒绝越界路径
+    const auxRead = await get(
+      `/skills/${skill.skillId}/files?path=scripts%2Fcheck.sh`,
+    );
+    expect(auxRead.status).toBe(200);
+    expect(auxRead.body.data.content).toContain("echo ok");
+
+    const escapeRead = await get(
+      `/skills/${skill.skillId}/files?path=..%2F..%2Fetc%2Fpasswd`,
+    );
+    expect(escapeRead.status).toBe(400);
+    expect(escapeRead.body.error.code).toBe("PATH_NOT_ALLOWED");
+
+    // 连续保存触发自动备份（最多保留 10 份）并可恢复
+    let fingerprint = detail.fingerprint;
+    for (let i = 1; i <= 11; i += 1) {
+      const saved = await request(app)
+        .put(`/api/skills/${skill.skillId}`)
+        .set("Host", "127.0.0.1")
+        .send({
+          content: `---\nname: workshop-skill\ndescription: 版本 ${i} 的完整中文描述信息，便于自动触发\n---\n\n## When to use\nv${i}\n\n## Instructions\nstep ${i}\n`,
+          expectedFingerprint: fingerprint,
+        });
+      expect(saved.status).toBe(200);
+      fingerprint = saved.body.data.fingerprint;
+    }
+
+    const backupsRes = await get(`/skills/${skill.skillId}/backups`);
+    expect(backupsRes.status).toBe(200);
+    expect(backupsRes.body.data.backups).toHaveLength(10);
+
+    const targetBackup = backupsRes.body.data.backups[0];
+    const backupDetail = await get(
+      `/skills/${skill.skillId}/backups/${targetBackup.id}`,
+    );
+    expect(backupDetail.status).toBe(200);
+    expect(backupDetail.body.data.content).toContain("版本 10");
+
+    const restored = await post(
+      `/skills/${skill.skillId}/backups/${targetBackup.id}/restore`,
+      { expectedFingerprint: fingerprint },
+    );
+    expect(restored.status).toBe(200);
+    expect(restored.body.data.content).toContain("版本 10");
+    expect(
+      await fs.readFile(path.join(skillDir, "SKILL.md"), "utf8"),
+    ).toContain("版本 10");
   });
 });

@@ -13,6 +13,16 @@ export class Failure extends Error {
 }
 export const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
+export function estimateTokens(text: string): number {
+  if (!text) return 0;
+  let cjk = 0;
+  let other = 0;
+  for (const ch of text) {
+    if (/[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]/.test(ch)) cjk += 1;
+    else other += 1;
+  }
+  return Math.max(1, Math.ceil(cjk * 1.5 + other / 4));
+}
 export const inside = (root: string, candidate: string) => {
   const relative = path.relative(root, candidate);
   return (
@@ -72,17 +82,91 @@ export async function atomicWrite(
     await fs.unlink(temporary).catch(() => {});
   }
 }
+export type HookAgentType = "antigravity" | "codex" | "claude" | "gemini";
+export type HookSourceRecord = {
+  id: string;
+  agent: HookAgentType;
+  label: string;
+  path: string;
+  enabled: boolean;
+};
+export type RuleAgentType =
+  | "claude"
+  | "codex"
+  | "gemini"
+  | "cursor"
+  | "windsurf"
+  | "copilot"
+  | "cline"
+  | "antigravity"
+  | "custom";
+export type RuleSourceRecord = {
+  id: string;
+  agent: RuleAgentType;
+  label: string;
+  scope: "global" | "project";
+  path: string;
+  enabled: boolean;
+};
+export type SkillMetaRecord = {
+  favorite?: boolean;
+  tags?: string[];
+};
+export type BackupScope = "skills" | "rules";
+export type BackupSummary = {
+  id: string;
+  createdAt: string;
+  sourcePath: string;
+  fingerprint: string;
+  size: number;
+  lineCount: number;
+};
+export type BackupEntry = BackupSummary & {
+  content: string;
+};
+export type DisabledHookRecord = {
+  id: string;
+  name: string;
+  event: string;
+  matcher: string;
+  command: string;
+  timeout?: number;
+  type?: string;
+  extraHandlers?: { type: string; command: string; timeout?: number }[];
+  disabledAt: string;
+};
 export type State = {
   schemaVersion: 1;
   directories: { path: string; enabled: boolean }[];
-  skills: Record<string, unknown>;
+  skills: Record<string, SkillMetaRecord | unknown>;
   defaultDirectories?: Record<string, string>;
   syncFingerprints?: Record<string, Record<string, string>>;
+  hookSources?: HookSourceRecord[];
+  disabledHooks?: Record<string, DisabledHookRecord[]>;
+  ruleSources?: RuleSourceRecord[];
 };
 export type Operation = {
   id: string;
   operation:
-    "create" | "read" | "update" | "delete" | "copy" | "sync" | "import";
+    | "create"
+    | "read"
+    | "update"
+    | "restore"
+    | "meta_update"
+    | "delete"
+    | "copy"
+    | "sync"
+    | "import"
+    | "hook_source_add"
+    | "hook_source_remove"
+    | "hook_create"
+    | "hook_update"
+    | "hook_toggle"
+    | "hook_delete"
+    | "rule_source_add"
+    | "rule_source_remove"
+    | "rule_update"
+    | "rule_restore";
   skillId?: string;
   directoryId?: string;
   path?: string;
@@ -132,6 +216,13 @@ export class Repository {
         (value.syncFingerprints !== undefined &&
           (typeof value.syncFingerprints !== "object" ||
             Array.isArray(value.syncFingerprints))) ||
+        (value.hookSources !== undefined &&
+          !Array.isArray(value.hookSources)) ||
+        (value.disabledHooks !== undefined &&
+          (typeof value.disabledHooks !== "object" ||
+            Array.isArray(value.disabledHooks))) ||
+        (value.ruleSources !== undefined &&
+          !Array.isArray(value.ruleSources)) ||
         value.directories.some(
           (d: any) =>
             typeof d.path !== "string" ||
@@ -144,6 +235,9 @@ export class Repository {
         ...value,
         defaultDirectories: value.defaultDirectories || {},
         syncFingerprints: value.syncFingerprints || {},
+        hookSources: value.hookSources || [],
+        disabledHooks: value.disabledHooks || {},
+        ruleSources: value.ruleSources || [],
       };
     } catch {
       throw new Failure(
@@ -195,5 +289,112 @@ export class Repository {
     });
     this.operationQueue = result.catch(() => {});
     return result;
+  }
+  private async backupBucketDir(scope: BackupScope, bucketKey: string) {
+    await this.prepare();
+    const bucket = hash(bucketKey).slice(0, 24);
+    const dir = path.join(this.directory, "backups", scope, bucket);
+    await fs.mkdir(dir, { recursive: true });
+    await authorize(this.directory, dir);
+    return dir;
+  }
+  async createBackup(
+    scope: BackupScope,
+    bucketKey: string,
+    content: string,
+    sourcePath: string,
+    limit = 10,
+  ): Promise<BackupSummary> {
+    const dir = await this.backupBucketDir(scope, bucketKey);
+    const now = new Date();
+    const id = `${now.toISOString().replace(/[:.]/g, "-")}_${randomUUID().slice(0, 8)}`;
+    const entry: BackupEntry = {
+      id,
+      createdAt: now.toISOString(),
+      sourcePath,
+      fingerprint: hash(content),
+      size: Buffer.byteLength(content, "utf8"),
+      lineCount: content ? content.split(/\r?\n/).length : 0,
+      content,
+    };
+    const file = path.join(dir, `${id}.json`);
+    await atomicWrite(file, JSON.stringify(entry));
+    const names = (await fs.readdir(dir))
+      .filter((name) => name.endsWith(".json"))
+      .sort();
+    if (names.length > limit) {
+      const obsolete = names.slice(0, names.length - limit);
+      await Promise.all(
+        obsolete.map((name) => fs.unlink(path.join(dir, name)).catch(() => {})),
+      );
+    }
+    const { content: _content, ...summary } = entry;
+    return summary;
+  }
+  async listBackups(
+    scope: BackupScope,
+    bucketKey: string,
+  ): Promise<BackupSummary[]> {
+    await this.prepare();
+    const bucket = hash(bucketKey).slice(0, 24);
+    const dir = path.join(this.directory, "backups", scope, bucket);
+    const stat = await fs.lstat(dir).catch((e: any) => {
+      if (e.code === "ENOENT") return null;
+      throw e;
+    });
+    if (!stat || !stat.isDirectory()) return [];
+    await authorize(this.directory, dir);
+    const names = (await fs.readdir(dir))
+      .filter((name) => name.endsWith(".json"))
+      .sort()
+      .reverse();
+    const items: BackupSummary[] = [];
+    for (const name of names) {
+      const file = path.join(dir, name);
+      try {
+        await authorize(dir, file);
+        const parsed = JSON.parse(await fs.readFile(file, "utf8"));
+        if (parsed && typeof parsed.id === "string") {
+          items.push({
+            id: parsed.id,
+            createdAt: parsed.createdAt,
+            sourcePath: parsed.sourcePath,
+            fingerprint: parsed.fingerprint,
+            size: parsed.size,
+            lineCount: parsed.lineCount ?? 0,
+          });
+        }
+      } catch {
+        // 忽略损坏的单个备份文件，不影响其他备份展示
+      }
+    }
+    return items;
+  }
+  async readBackup(
+    scope: BackupScope,
+    bucketKey: string,
+    backupId: string,
+  ): Promise<BackupEntry> {
+    if (!/^[A-Za-z0-9_.-]+$/.test(backupId)) {
+      throw new Failure("VALIDATION_ERROR", "无效的备份 ID");
+    }
+    await this.prepare();
+    const bucket = hash(bucketKey).slice(0, 24);
+    const dir = path.join(this.directory, "backups", scope, bucket);
+    const file = path.join(dir, `${backupId}.json`);
+    const stat = await fs.lstat(file).catch((e: any) => {
+      if (e.code === "ENOENT")
+        throw new Failure("BACKUP_NOT_FOUND", "未找到对应的备份记录", 404);
+      throw e;
+    });
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      throw new Failure("PATH_NOT_ALLOWED", "备份文件非法");
+    }
+    await authorize(this.directory, file);
+    const parsed = JSON.parse(await fs.readFile(file, "utf8"));
+    if (!parsed || typeof parsed.content !== "string") {
+      throw new Failure("BACKUP_CORRUPTED", "备份文件内容损坏", 500);
+    }
+    return parsed as BackupEntry;
   }
 }

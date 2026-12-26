@@ -17,9 +17,11 @@ const toolbar = [
 export default function Editor({
   content,
   onChange,
+  ariaLabel = "SKILL.md 内容",
 }: {
   content: string;
   onChange: (content: string) => void;
+  ariaLabel?: string;
 }) {
   return (
     <div data-color-mode="light">
@@ -30,7 +32,7 @@ export default function Editor({
         preview="edit"
         commands={toolbar}
         extraCommands={[]}
-        textareaProps={{ "aria-label": "SKILL.md 内容" }}
+        textareaProps={{ "aria-label": ariaLabel }}
       />
     </div>
   );

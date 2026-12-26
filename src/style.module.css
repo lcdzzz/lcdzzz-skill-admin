@@ -340,15 +340,22 @@
   position: fixed;
   right: 24px;
   bottom: 24px;
-  z-index: 5;
-  width: min(360px, calc(100vw - 48px));
-  max-height: 42vh;
+  z-index: 20;
+  width: min(440px, calc(100vw - 48px));
+  max-height: 44vh;
   overflow: auto;
   padding: 16px;
   background: #fff;
   border: 1px solid #cbded3;
   border-radius: 12px;
   box-shadow: 0 12px 32px #20332d1f;
+}
+.usagePanel button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.usageItem > div:first-child {
+  min-width: 0;
 }
 .usagePanelHeader,
 .usageItem {
@@ -395,6 +402,12 @@
   flex: 0 0 auto;
   padding: 5px 8px;
   font-size: 12px;
+}
+.usageActions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
 }
 .primaryTag,
 .mirrorTag {
@@ -677,4 +690,516 @@
   .heading .row {
     justify-content: flex-start;
   }
+}
+
+/* Hook 管理模块样式 */
+.topNav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 18px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #dce2dc;
+}
+.navLink {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #4f635a;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.navLink:hover {
+  background: #e8efe9;
+  color: #20332d;
+}
+.navLinkActive,
+.navLinkActive:hover {
+  background: #4d6bfe;
+  color: #fff !important;
+}
+.notice {
+  border: 1px solid #abefc6;
+  background: #ecfdf3;
+  color: #067647 !important;
+  padding: 10px 14px;
+  border-radius: 7px;
+  margin-bottom: 16px;
+}
+.hintBar {
+  border: 1px solid #dce2dc;
+  background: #fafbf9;
+  color: #4f635a !important;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  margin: 0 0 18px;
+}
+.presetGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 12px;
+  margin: 14px 0 18px;
+}
+.presetCard {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid #dce2dc;
+  border-radius: 10px;
+  background: #fafbf9;
+}
+.presetCard > div {
+  min-width: 0;
+}
+.presetCard button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.presetCard strong {
+  margin-right: 8px;
+}
+.hookSourceForm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.hookSourceForm input:nth-of-type(1) {
+  flex: 2;
+  min-width: 240px;
+}
+.hookSourceForm input:nth-of-type(2) {
+  flex: 1;
+  min-width: 140px;
+}
+.agentBadgeAg,
+.agentBadgeCodex,
+.agentBadgeClaude,
+.agentBadgeGemini,
+.eventBadge {
+  display: inline-block;
+  border-radius: 5px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.agentBadgeAg {
+  background: #e6f4ee;
+  color: #166047;
+}
+.agentBadgeCodex {
+  background: #eef2ff;
+  color: #3730a3;
+}
+.agentBadgeClaude {
+  background: #fff3e6;
+  color: #b45309;
+}
+.agentBadgeGemini {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+.eventBadge {
+  background: #f2f4f7;
+  color: #344054;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.hookList {
+  display: grid;
+  gap: 14px;
+}
+.hookCard {
+  background: #fff;
+  border: 1px solid #dce2dc;
+  border-radius: 12px;
+  padding: 18px 20px;
+}
+.hookCardDisabled {
+  opacity: 0.72;
+  background: #fafbf9;
+}
+.hookCardHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.hookCardTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.hookMetaGrid {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(260px, 2fr) minmax(
+      120px,
+      1fr
+    );
+  gap: 12px;
+  padding: 12px 14px;
+  background: #f8faf8;
+  border: 1px solid #e7ece8;
+  border-radius: 8px;
+}
+.hookMetaGrid code {
+  display: block;
+  margin-top: 4px;
+  color: #1d2939;
+}
+.hookSourceFooter {
+  margin-top: 12px;
+}
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(16, 24, 40, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 1000;
+}
+.modalCard {
+  width: 100%;
+  max-width: 600px;
+  max-height: 92vh;
+  overflow-y: auto;
+  background: #fff;
+  border-radius: 12px;
+  border: 1px solid #dce2dc;
+  padding: 18px 22px;
+  box-shadow: 0 20px 50px rgba(16, 24, 40, 0.22);
+}
+.modalCard h2 {
+  margin-top: 0;
+}
+.modalCard label {
+  margin-bottom: 10px;
+  gap: 4px;
+}
+.inlineCheckbox {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0 0 !important;
+  white-space: nowrap;
+}
+@media (max-width: 750px) {
+  .hookMetaGrid {
+    grid-template-columns: 1fr;
+  }
+  .rulesWorkspace,
+  .auxBrowser {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cardTopRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.starButton {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 2px 6px !important;
+  font-size: 18px;
+  line-height: 1;
+  color: #98a2b3;
+}
+.starActive {
+  color: #eaaa08 !important;
+}
+.cardBadges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tokenBadge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: #f2f4f7;
+  color: #475467;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.tagRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 8px;
+}
+.tagChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #3538cd;
+  font-size: 12px;
+}
+.tagRemove {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 2px !important;
+  font-size: 14px;
+  line-height: 1;
+  color: #667085;
+}
+.workshopMeta {
+  padding: 16px 20px;
+  background: #fff;
+  border: 1px solid #eaecf0;
+  border-radius: 14px;
+  margin-bottom: 18px;
+  box-shadow: 0 2px 10px #10182808;
+}
+.diagBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  font-size: 13px;
+  color: #475467;
+  margin-bottom: 10px;
+}
+.diagOk {
+  color: #067647;
+}
+.diagWarn {
+  color: #b54708;
+}
+.diagError {
+  color: #b42318;
+}
+.diagDetails {
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+.diagDetails summary {
+  cursor: pointer;
+  color: #344054;
+  font-weight: 600;
+}
+.diagDetails ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+}
+.tagEditorRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid #f2f4f7;
+}
+.tagEditorLabel {
+  font-size: 13px;
+  color: #667085;
+}
+.tagAddForm {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.tagAddForm input {
+  padding: 5px 10px;
+  font-size: 13px;
+  width: 160px;
+}
+.tagAddForm button {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+.workshopTabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid #eaecf0;
+  padding-bottom: 10px;
+}
+.tabButton {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #667085;
+  font-weight: 500;
+}
+.tabButtonActive {
+  background: #eef2ff !important;
+  color: #3538cd !important;
+  border-color: #c7d7fe !important;
+}
+.auxBrowser {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 16px;
+  align-items: start;
+}
+.auxList {
+  display: grid;
+  gap: 6px;
+  max-height: 560px;
+  overflow: auto;
+}
+.auxItem {
+  text-align: left;
+  padding: 10px 12px;
+  border: 1px solid #eaecf0;
+  background: #f9fafb;
+}
+.auxItemActive {
+  border-color: #4d6bfe;
+  background: #eef2ff;
+}
+.auxViewer {
+  border: 1px solid #eaecf0;
+  border-radius: 10px;
+  padding: 14px 16px;
+  background: #fcfcfd;
+  min-height: 280px;
+}
+.auxCode {
+  margin: 12px 0 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: #f2f4f7;
+  max-height: 520px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.backupList {
+  display: grid;
+  gap: 8px;
+}
+.backupPreview {
+  margin-top: 16px;
+  padding: 14px;
+  border-radius: 10px;
+  background: #f9fafb;
+  border: 1px solid #eaecf0;
+}
+.backupPreview pre {
+  max-height: 360px;
+  overflow: auto;
+  background: #fff;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid #eaecf0;
+}
+.metricPill {
+  display: inline-block;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #3538cd;
+  font-size: 12px;
+  font-weight: 600;
+}
+.scanResultBox {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f9fafb;
+  border: 1px solid #eaecf0;
+}
+.divider {
+  border: 0;
+  border-top: 1px solid #eaecf0;
+  margin: 18px 0;
+}
+.rulesWorkspace {
+  display: grid;
+  grid-template-columns: 320px 1fr;
+  gap: 18px;
+  align-items: start;
+}
+.rulesSidebar {
+  display: grid;
+  gap: 10px;
+}
+.ruleListItem {
+  background: #fff;
+  border: 1px solid #eaecf0;
+  border-radius: 12px;
+  padding: 14px;
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+.ruleListItem:hover {
+  border-color: #b8c4e8;
+}
+.ruleListItemActive {
+  border-color: #4d6bfe;
+  box-shadow: 0 0 0 3px #4d6bfe1a;
+}
+.ruleListHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.ruleListHeader strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ruleListHeader span {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.ruleListMeta {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.ruleListActions {
+  margin-top: 8px;
+  display: flex;
+  justify-content: flex-end;
+}
+.ruleListActions button {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.rulesEditorPane {
+  background: #fff;
+  border: 1px solid #eaecf0;
+  border-radius: 14px;
+  padding: 20px;
+  box-shadow: 0 2px 10px #10182808;
+}
+.rulesEditorHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.rulesEditorHeader h2 {
+  margin: 0 0 4px;
 }
