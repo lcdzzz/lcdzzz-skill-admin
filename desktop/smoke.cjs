@@ -76,11 +76,30 @@ exports.runSmoke = async function (window, root) {
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.focus(); input.select();
     })()`);
-    window.webContents.copy();
-    await until(
-      async () => (await clipboard.readText()) === "复制 smoke",
-      "copy",
-    );
+    // The second portable launch can take focus while the controller exits.
+    // Re-select after React commits the input and verify the native clipboard.
+    let selection;
+    await until(async () => {
+      window.focus();
+      window.webContents.focus();
+      selection = await execute(`(() => {
+        const input = document.querySelector('[aria-label="搜索 Skill"]');
+        input.focus();
+        input.select();
+        return {
+          active: document.activeElement === input,
+          focused: document.hasFocus(),
+          selected: input.value.slice(input.selectionStart, input.selectionEnd)
+        };
+      })()`);
+      if (!selection.active || selection.selected !== "复制 smoke")
+        return false;
+      window.webContents.copy();
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      return (await clipboard.readText()) === "复制 smoke";
+    }, "copy").catch((error) => {
+      throw new Error(error.message + ": " + JSON.stringify(selection));
+    });
     await execute(
       `(() => {
       const input = document.querySelector('[aria-label="搜索 Skill"]');
