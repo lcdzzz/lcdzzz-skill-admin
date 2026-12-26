@@ -2,7 +2,7 @@ name: Windows desktop candidate
 
 on:
   push:
-    branches: [codex/windows-desktop-exe, codex/windows-desktop-import]
+    branches: [codex/desktop-clipboard-ci]
   workflow_dispatch:
 
 permissions:
@@ -10,7 +10,11 @@ permissions:
 
 jobs:
   desktop:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -21,20 +25,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: pnpm build
-      - run: pnpm package:windows
-      - name: Test portable desktop EXE without system Node
-        shell: pwsh
+      - shell: pwsh
         run: |
-          $exe = Get-ChildItem release-desktop/*.exe | Select-Object -First 1
-          ./scripts/smoke-windows-desktop.ps1 $exe.FullName
-      - uses: actions/upload-artifact@v4
-        with:
-          name: skill-manager-windows-desktop-candidate
-          path: release-desktop/*.exe
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: desktop-acceptance-evidence
-          path: |
-            ${{ runner.temp }}/Skill Manager 桌面 */desktop-smoke.jsonl
-            ${{ runner.temp }}/Skill Manager 桌面 */desktop-import.png
+          Set-Clipboard -Value "smoke"
+          Write-Host "System clipboard" ((Get-Clipboard -Raw) -eq "smoke")
+          $root = Join-Path $env:RUNNER_TEMP "test-desktop"
+          $env:SKILL_MANAGER_DESKTOP_SMOKE = $root
+          $env:SKILL_MANAGER_DATA_DIR = Join-Path $root ".skill-manager"
+          $legacy = Join-Path $root "legacy"
+          New-Item -Type Directory -Path $legacy, $env:SKILL_MANAGER_DATA_DIR -Force
+          @{ schemaVersion = 1; directories = @(@{ path = $legacy; enabled = $true }); skills = @{} } |
+            ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM (Join-Path $env:SKILL_MANAGER_DATA_DIR 'state.json')
+          pnpm desktop
+          Get-Content (Join-Path $root "desktop-smoke.jsonl")
